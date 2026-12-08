@@ -1,0 +1,4 @@
+model,hours,wasserstein_mw,above_identity_pct
+ERA5 wind,8754,661.075609,11.103496
+HRRR-MET wind,8754,394.874857,73.429289
+ERA5 solar,3727,2388.021649,99.517038

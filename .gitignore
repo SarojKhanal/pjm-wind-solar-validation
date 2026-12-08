@@ -2,3 +2,11 @@ docs
 .DS_Store
 /data/raw/usgs/uswtdb_V9_0_20260626/
 /data/raw/usgs/uswtdb_V9_0_20260626.csv
+/data/raw/era5/*/2019/
+/data/raw/era5/*/202[0-4]/
+/data/raw/eia/eia8602019.zip
+/data/raw/eia/eia860202[0-4].zip
+/data/raw/eia/f923_2019.zip
+/data/raw/eia/f923_202[0-4].zip
+__pycache__/
+/data/inputs/ipm_v6_regions.zip

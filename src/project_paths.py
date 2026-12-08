@@ -6,3 +6,11 @@ RAW_DATA = PROJECT_ROOT / "data" / "raw"
 INPUTS = PROJECT_ROOT / "data" / "inputs"
 TABLES = PROJECT_ROOT / "results" / "tables"
 FIGURES = PROJECT_ROOT / "results" / "figures"
+
+
+def fleet_path(year):
+    return INPUTS / f"fleet_{year}.csv"
+
+
+def year_tables(year):
+    return TABLES if year == 2025 else TABLES / str(year)

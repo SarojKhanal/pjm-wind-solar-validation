@@ -1,0 +1,7 @@
+numpy==1.26.4
+pandas==2.2.2
+xarray==2023.6.0
+netCDF4==1.7.4
+pvlib==0.16.1
+geopandas==1.1.1
+matplotlib==3.9.2
