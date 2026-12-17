@@ -158,7 +158,8 @@ def solar_geometry(lat,lon,hours=HOURS):
     return zen,az,track
 
 
-def pv_power(g, geometry, weather):
+def pv_dc_power(g, geometry, weather):
+    """Return gross DC power in MW before system losses and inverter clipping."""
     zen, az, track = geometry
     ghi, beam_horizontal, ambient = weather
     if g.axis=="single":
@@ -174,8 +175,12 @@ def pv_power(g, geometry, weather):
     poa = np.where(zen<90,np.maximum(poa,0),0)
     # Simple nominal operating cell temperature model with NOCT 45 C, gamma -0.4%/C.
     cell = ambient+25/800*poa
-    dc = g.dc_model_mw*poa/1000*np.maximum(0,1-0.004*(cell-25))
-    return np.clip(dc*0.90*0.96,0,g.ac_mw)
+    return g.dc_model_mw*poa/1000*np.maximum(0,1-0.004*(cell-25))
+
+
+def pv_ac_power(dc, ac_mw, dc_loss):
+    """Apply losses before the inverter efficiency and AC nameplate limit."""
+    return np.clip(dc * (1 - dc_loss) * 0.96, 0, ac_mw)
 
 
 def run(year=2025):
@@ -217,6 +222,7 @@ def run(year=2025):
                 live &= np.asarray(ymonth<=g.end_year*12+g.end_month)
             capacities[g.resource] += live*g.ac_mw
             match_share = np.nan
+            pv_loss_14_mwh = np.nan
             if g.resource=="wind":
                 mix = mixes.get(g.eia_id,[("GE1.5-77",1,1,False)])
                 match_share = sum(weight for _,_,weight,direct in mix if direct)
@@ -233,7 +239,11 @@ def run(year=2025):
                     totals["RTO"] += power
                     totals[g.region] += power
             else:
-                profiles = {"ERA5 solar":pv_power(g,geo,(irradiance,beam,temp))}
+                dc = pv_dc_power(g, geo, (irradiance, beam, temp))
+                profiles = {"ERA5 solar": pv_ac_power(dc, g.ac_mw, dc_loss=0.10)}
+                # Change only the loss fraction to the PVWatts v5 default (Dobos, 2014).
+                alternative = pv_ac_power(dc, g.ac_mw, dc_loss=0.14)
+                pv_loss_14_mwh = alternative[live].sum()
             for model, profile in profiles.items():
                 power = np.asarray(profile)*live
                 assert np.isfinite(power).all() and power.min()>=0 and power.max()<=g.ac_mw+1e-6
@@ -246,9 +256,12 @@ def run(year=2025):
                         sensitivity["solar_net_metered_mw"] += power
                     if g.coord_source=="EIA":
                         sensitivity["solar_eia_location_mw"] += power
-            audits.append([g.resource,g.eia_id,g.generator,g.region,g.ac_mw,live.sum(),match_share])
+            audits.append([g.resource, g.eia_id, g.generator, g.region, g.ac_mw, live.sum(),
+                           match_share, pv_loss_14_mwh])
     wind_case_table(case_totals, wind_capacity, sums, obs["wind"], tables)
-    pd.DataFrame(audits,columns=["resource","eia_id","generator","region","ac_mw","active_hours","wind_curve_direct_share"]).to_csv(tables/"fleet_audit.csv",index=False)
+    columns = ["resource", "eia_id", "generator", "region", "ac_mw", "active_hours",
+               "wind_curve_direct_share", "pv_loss_14_mwh"]
+    pd.DataFrame(audits, columns=columns).to_csv(tables / "fleet_audit.csv", index=False)
     plant_table = pd.DataFrame(plant_energy,columns=["model","eia_id","month","mwh"])
     plant_table.groupby(["model","eia_id","month"],as_index=False).mwh.sum().to_csv(tables/"modeled_plant_monthly.csv.gz",index=False,float_format="%.6f")
     output = []

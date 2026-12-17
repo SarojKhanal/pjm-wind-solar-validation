@@ -68,7 +68,7 @@ def figure_map():
 
 def figure_seasonal(m):
     fig, axes=plt.subplots(2,2,figsize=(7.5,5.3),layout="constrained")
-    for i,(tech,mods) in enumerate([("Wind",MODELS[:2]),("Solar PV",MODELS[2:])]):
+    for i,(tech,mods) in enumerate([("Wind power",MODELS[:2]),("PV power",MODELS[2:])]):
         for j,split in enumerate(["month","hour_ept"]):
             ax=axes[i,j]
             d=m[(m.region=="RTO")&(m.split==split)&m.model.isin(mods)].copy()
@@ -80,7 +80,7 @@ def figure_seasonal(m):
                         ls=STYLES[key],color=COLORS[key])
             panel = "abcd"[2*i+j]
             ax.set_title(f"({panel}) {tech} by "+("month" if j==0 else "hour"),loc="left",fontweight="bold",fontsize=10)
-            ax.set_ylabel("Mean generation (GW)");ax.set_ylim(bottom=-.15);ax.grid(axis="y",alpha=.2)
+            ax.set_ylabel("Mean power (GW)");ax.set_ylim(bottom=-.15);ax.grid(axis="y",alpha=.2)
             if j==0:ax.set_xticks([1,3,5,7,9,11],["Jan","Mar","May","Jul","Sep","Nov"])
             else:ax.set_xticks([0,4,8,12,16,20,23]);ax.set_xlabel("Hour beginning (Eastern prevailing time)")
     handles, labels = axes[0,0].get_legend_handles_labels()
@@ -103,8 +103,8 @@ def example_week(data):
             power=frame.observed_mw if key=="PJM" else frame.modeled_mw
             ax.plot(frame.utc,power/1000,label=key.split()[0],color=COLORS[key],linewidth=1.25,
                     linestyle=STYLES[key])
-        ax.set_title("(a) Wind" if len(mods)==2 else "(b) Solar PV",loc="left",fontweight="bold",fontsize=10)
-        ax.set_ylabel("Wind (GW)" if len(mods)==2 else "Solar (GW)")
+        ax.set_title("(a) Wind power" if len(mods)==2 else "(b) PV power",loc="left",fontweight="bold",fontsize=10)
+        ax.set_ylabel("Power (GW)")
         ax.set_ylim(bottom=-.1);ax.grid(axis="y",alpha=.2)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside lower center", ncol=3)
@@ -138,7 +138,7 @@ def figure_wind_uncertainty():
         ax.grid(axis="y", alpha=.15)
     axes[0].set_yticks(y, [f"{r}  {cap:,.0f} MW" for r, cap in baseline.mean_active_mw.items()])
     axes[0].invert_yaxis()
-    fig.supxlabel("ERA5 minus HRRR-MET hourly RMSE (% of mean active wind capacity)", fontsize=9)
+    fig.supxlabel("Wind power RMSE difference, ERA5 minus HRRR-MET (% of mean active wind capacity)", fontsize=9)
     save_figure(fig, "wind_loss_comparison")
 
 
@@ -163,18 +163,18 @@ def figure_hourly_scatter(data):
     limit = np.ceil(max(frame.max().max() for frame in panels))
     extent = (-.2, limit, -.2, limit)
     grids = []
-    for ax, frame, title in zip(axes, panels, ["(a) ERA5 wind", "(b) HRRR-MET wind", "(c) ERA5 solar · daylight"]):
+    for ax, frame, title in zip(axes, panels, ["(a) ERA5 wind power", "(b) HRRR-MET wind power", "(c) ERA5 PV power, daylight"]):
         grid = ax.hexbin(frame.observed_mw, frame.modeled_mw, gridsize=44, extent=extent,
                          mincnt=1, cmap="viridis", linewidths=0, rasterized=True)
         grids.append(grid)
         ax.plot(extent[:2], extent[:2], color="#813b32", ls="--", lw=1)
         ax.set(xlim=extent[:2], ylim=extent[2:], aspect="equal")
         ax.set_title(title, loc="left", fontsize=9)
-        ax.set_xlabel("PJM generation (GW)")
+        ax.set_xlabel("PJM reported power (GW)")
     norm = LogNorm(1, max(grid.get_array().max() for grid in grids))
     for grid in grids:
         grid.set_norm(norm)
-    axes[0].set_ylabel("Modeled generation (GW)")
+    axes[0].set_ylabel("Modeled power (GW)")
     fig.colorbar(grids[0], ax=axes, orientation="horizontal", shrink=.55, label="Hours per hexagon")
     save_figure(fig, "hourly_scatter")
 
@@ -224,10 +224,23 @@ def diagnostics(d, tables=TABLES, hours=HOURS):
         for i,e in enumerate(paired):
             p=np.r_[0,np.cumsum(np.r_[e,e[:tail]])]
             sq[i]+=p[starts+tail]-p[starts]
-    delta=np.sqrt(sq[0]/n)-np.sqrt(sq[1]/n)
-    delta_point=np.sqrt(np.mean(paired[0]))-np.sqrt(np.mean(paired[1]))
-    pd.DataFrame([{"era5_minus_hrrr_rmse_mw":delta_point,"p025_mw":np.quantile(delta,.025),
-                   "p975_mw":np.quantile(delta,.975),"replicates":len(delta),"block_hours":block}]).to_csv(tables/"paired_wind_rmse.csv",index=False)
+    era_rmse, hrrr_rmse = np.sqrt(sq / n)
+    delta = era_rmse - hrrr_rmse
+    # Each resample has its own ERA5 reference error for the relative reduction.
+    reduction = 100 * delta / era_rmse
+    baseline = np.sqrt(np.mean(paired[0]))
+    delta_point = baseline - np.sqrt(np.mean(paired[1]))
+    summary = {
+        "era5_minus_hrrr_rmse_mw": delta_point,
+        "p025_mw": np.quantile(delta, .025),
+        "p975_mw": np.quantile(delta, .975),
+        "replicates": len(delta),
+        "block_hours": block,
+        "reduction_pct_era5": 100 * delta_point / baseline,
+        "p025_pct_era5": np.quantile(reduction, .025),
+        "p975_pct_era5": np.quantile(reduction, .975),
+    }
+    pd.DataFrame([summary]).to_csv(tables / "paired_wind_rmse.csv", index=False)
     rows=[]
     for model,g in d.groupby("model"):
         g=g.sort_values("utc")
